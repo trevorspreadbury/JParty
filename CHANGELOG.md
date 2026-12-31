@@ -36,6 +36,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
   lectern 1.
 
 ### Fixed
+- A lectern reconnecting on a slow network can recover when its own earlier
+  connection arrives late. Opening the seat on another screen still retires
+  the original page (#139).
 - Lectern pages no longer need a manual refresh (#46):
   - They keep reconnecting for as long as they are open, through JParty
     restarts, instead of giving up after about 30 seconds with "Connection

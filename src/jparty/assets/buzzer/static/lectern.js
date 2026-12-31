@@ -3,6 +3,9 @@
 // It keeps retrying until the server is back, and the server then sends the
 // seat's current state.
 var updater = {
+    // Share an ID across retries, never across page loads or tabs. Lecterns
+    // run over plain HTTP on the LAN, where randomUUID may be unavailable.
+    pageId: crypto.getRandomValues(new Uint32Array(4)).join("-"),
     socket: null,
     playerNumber: null,
     reconnectAttempts: 0,
@@ -57,7 +60,8 @@ var updater = {
         if (updater.playerNumber === null) {
             return;
         }
-        var url = "ws://" + location.host + "/lecternsocket?player=" + updater.playerNumber;
+        var url = "ws://" + location.host + "/lecternsocket?player=" + updater.playerNumber +
+            "&page=" + updater.pageId;
         var socket = new WebSocket(url);
         updater.socket = socket;
         updater.socketStartedAt = Date.now();
