@@ -544,6 +544,39 @@ class BuzzerServerHardeningTest(TornadoAsyncHTTPTestCase):
         assert first.close_code == LECTERN_REPLACED_CLOSE_CODE
         second.close()
 
+    @gen_test
+    async def test_lectern_reconnect_from_the_same_page_can_retry(self) -> None:
+        """A late handshake from the same page must not retire the live page."""
+        url = self.ws_url("/lecternsocket?player=0&page=left")
+        active = await websocket_connect(url)
+        assert json.loads(await active.read_message())["message"] == "NO_PLAYER"
+
+        # A timed-out attempt arrives after its replacement. The page retries.
+        for _ in range(2):
+            replacement = await websocket_connect(url)
+            assert (
+                json.loads(await replacement.read_message())["message"] == "NO_PLAYER"
+            )
+            assert await active.read_message() is None
+            assert active.close_code == 1000
+            active = replacement
+
+        self.controller.broadcast_to_lecterns(0, {"name": "Alice"})
+        assert json.loads(await active.read_message())["message"] == "PLAYER_STATE"
+        active.close()
+
+    @gen_test
+    async def test_different_lectern_pages_still_replace_each_other(self) -> None:
+        """Two screens sharing a seat must not keep reconnecting over each other."""
+        url = self.ws_url("/lecternsocket?player=0")
+        first = await websocket_connect(url + "&page=left")
+        assert json.loads(await first.read_message())["message"] == "NO_PLAYER"
+        second = await websocket_connect(url + "&page=right")
+        assert json.loads(await second.read_message())["message"] == "NO_PLAYER"
+        assert await first.read_message() is None
+        assert first.close_code == LECTERN_REPLACED_CLOSE_CODE
+        second.close()
+
     async def assert_lectern_rejected(self, player: str) -> None:
         """Check a lectern socket for ``player`` is closed and not stored."""
         ws = await websocket_connect(self.ws_url(f"/lecternsocket?player={player}"))

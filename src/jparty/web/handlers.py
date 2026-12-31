@@ -506,6 +506,7 @@ class LecternSocketHandler(tornado.websocket.WebSocketHandler):
     application: Application
     controller: BuzzerController
     player_number: int | None
+    page_id: str | None
     heartbeat: tornado.ioloop.PeriodicCallback | None
 
     def initialize(self) -> None:
@@ -516,6 +517,7 @@ class LecternSocketHandler(tornado.websocket.WebSocketHandler):
         """
         self.controller = self.application.controller
         self.player_number = None
+        self.page_id = None
         self.heartbeat = None
 
     def get_compression_options(self) -> dict[str, Any]:
@@ -548,12 +550,17 @@ class LecternSocketHandler(tornado.websocket.WebSocketHandler):
             self.close()
             return
         self.player_number = player_number
+        self.page_id = self.get_argument("page", None)
         previous = self.controller.lectern_connections.get(player_number)
         self.controller.lectern_connections[player_number] = self
         if previous is not None and previous is not self:
-            # The replaced page sees this code and stops reconnecting, so two
-            # pages for one slot don't keep taking it from each other.
-            previous.close(LECTERN_REPLACED_CLOSE_CODE, "Opened on another screen")
+            # An abandoned handshake can arrive after the page's retry. A
+            # normal close lets that same page reconnect. Different pages
+            # (and older clients without an ID) must stop competing.
+            if self.page_id and self.page_id == previous.page_id:
+                previous.close(1000, "Reconnected")
+            else:
+                previous.close(LECTERN_REPLACED_CLOSE_CODE, "Opened on another screen")
         self.send_initial_state()
         self.heartbeat = tornado.ioloop.PeriodicCallback(
             self.send_heartbeat, LECTERN_HEARTBEAT_SECONDS * 1000

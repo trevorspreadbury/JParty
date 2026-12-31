@@ -171,6 +171,51 @@ def close_lectern_from_server(live_server: object, number: int = 0) -> None:
     live_server.loop.add_callback(lectern.close)
 
 
+def test_lectern_recovers_from_a_late_handshake_on_the_same_page(
+    live_browser_server: object,  # noqa: F811
+    browser_page: object,  # noqa: F811
+) -> None:
+    """Replay a dropped attempt's handshake after the retry has connected."""
+    seat(live_browser_server, "Alice")
+    open_lectern(browser_page, live_browser_server.url)
+    loads = []
+    browser_page.on("load", lambda _page: loads.append(1))
+    browser_page.evaluate(
+        """() => {
+            updater.reconnectDelay = 10;
+            window.active = updater.socket;
+            window.late = new WebSocket(active.url);
+        }"""
+    )
+    browser_page.wait_for_function(
+        "late.readyState === 3 && updater.socket !== active && " + SOCKET_OPEN,
+        timeout=5000,
+    )
+
+    assert browser_page.evaluate("updater.socket.url === active.url")
+    assert not browser_page.evaluate("updater.replaced")
+    assert browser_page.locator("#player-name").text_content() == "Alice"
+    assert loads == []
+
+
+def test_lectern_ids_are_distinct_even_in_two_tabs_of_one_browser(
+    live_browser_server: object,  # noqa: F811
+    browser_page: object,  # noqa: F811
+) -> None:
+    """A second tab on the same computer really is a separate display."""
+    open_lectern(browser_page, live_browser_server.url)
+    other = browser_page.context.new_page()
+    try:
+        open_lectern(other, live_browser_server.url)
+        browser_page.wait_for_function("updater.replaced")
+        assert browser_page.evaluate("updater.socket.url") != other.evaluate(
+            "updater.socket.url"
+        )
+        assert other.evaluate(SOCKET_OPEN)
+    finally:
+        other.close()
+
+
 def test_lectern_keeps_retrying_past_the_old_limit(
     live_browser_server: object,  # noqa: F811
     browser_page: object,  # noqa: F811
